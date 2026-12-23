@@ -1308,7 +1308,7 @@ function openEditor(i, back) {
  }
  modal(`<h3 class="ch">${d.f === "*" ? "Name the wildcard" : "Change " + pr(d.f)}</h3>${body}<div class="row" style="margin-top:16px"><button class="btn fill" data-x="edDone">Done</button></div>`);
 }
-function edPick(v) { if (!ED) return; const d = T.dice[ED.i]; d.k = v[0]; d.nm = v.slice(2) || null; edBack(); }
+function edPick(v) { if (!ED) return; const d = T.dice[ED.i], was = d.nm; d.k = v[0]; d.nm = v.slice(2) || null; if (T.hint && T.hint.pick.includes(ED.i) && (was == null || d.nm == null || pc(was) !== pc(d.nm))) T.hint = null; edBack(); }
 function edBack() { const back = ED && ED.back; ED = null; if (back) drawNamer(); else { closeModal(); render(); } }
 
 // ---------- naming ----------
@@ -1487,28 +1487,28 @@ function soloPick(o) {
 
 // ---------- friend hint ----------
 function findChord() {
- const av = free(), best = {b:0};
+ const av = free(), best = {b:0}, F = i => T.dice[i].f === "*" ? "*" : (T.dice[i].nm || T.dice[i].f);
  for (const c of Q) {
   if (!avail(c)) continue;
   for (let r = 0; r < 12; r++) {
    const need = [...new Set(c.iv.map(([s]) => (r + s) % 12))], pick = [], used = new Set();
-   const stars = av.filter(i => T.dice[i].f === "*");
+   const stars = av.filter(i => F(i) === "*");
    let ok = true, star = false;
    for (const p of need) {
-    const f = av.find(i => !used.has(i) && T.dice[i].f !== "*" && pc(T.dice[i].f) === p);
+    const f = av.find(i => !used.has(i) && F(i) !== "*" && pc(F(i)) === p);
     if (f != null) { used.add(f); pick.push(f); }
     else { const s = stars.find(i => !used.has(i)); if (s == null) { ok = false; break; } used.add(s); pick.push(s); star = true; }
    }
    if (!ok) continue;
-   const extra = av.find(i => !used.has(i) && T.dice[i].f !== "*" && pc(T.dice[i].f) === r);
+   const extra = av.find(i => !used.has(i) && F(i) !== "*" && pc(F(i)) === r);
    const sz = sizesOf(c);
    if (extra != null && sz.includes(pick.length + 1) && pick.length + 1 <= G.max) pick.push(extra);
    else if (c.oct) continue;
    if (!sz.includes(pick.length) || pick.length > G.max) continue;
    if (pick.length === 7 && star && !G.star) continue;
    if (BASE[pick.length] > best.b) {
-    const rd = pick.find(i => T.dice[i].f !== "*" && pc(T.dice[i].f) === r && !NONO.has(T.dice[i].f));
-    const rn = rd != null ? T.dice[rd].f : DEF[r];
+    const rd = pick.find(i => F(i) !== "*" && pc(F(i)) === r && !NONO.has(F(i)));
+    const rn = rd != null ? F(rd) : DEF[r];
     best.b = BASE[pick.length]; best.pick = pick; best.name = pr(rn) + c.n;
    }
   }
@@ -1728,11 +1728,11 @@ function renderCareer() {
  <div class="stats">${st.map(([k, v]) => `<div class="stat"><b>${tri(esc(v))}</b><span>${k}</span></div>`).join("")}</div>
  <h3 class="ch">Save code</h3>
  <p class="muted">Copy your save code to move your career, venues, gallery and dice to another device.</p>
- <div class="row"><button class="btn" id="mkCode">Show my save code</button></div>
+ <div class="row"><button class="btn" id="mkCode">Show my save code</button><button class="link" data-go="players">Restore a save code</button></div>
  <textarea id="saveOut" rows="3" readonly hidden aria-label="Your save code" style="width:100%;margin-top:8px"></textarea>
  <p class="muted" id="saveMsg" role="status"></p>
  <div class="row" style="justify-content:space-between;margin-top:18px"><button class="link" data-go="players">Switch player</button><button class="link" id="resetCar" style="margin-left:auto">Delete career</button></div>`;
- $("#mkCode").onclick = async () => { const o = $("#saveOut"); o.hidden = false; o.value = toCode(); try { await navigator.clipboard.writeText(o.value); $("#saveMsg").textContent = "Copied. Paste it somewhere safe, like Notes or a text to yourself."; } catch (e) { o.focus(); o.select(); $("#saveMsg").textContent = "Copy was blocked. The code is selected: copy it by hand."; } };
+ $("#mkCode").onclick = async () => { const o = $("#saveOut"); o.hidden = false; o.value = toCode(); try { await navigator.clipboard.writeText(o.value); $("#saveMsg").textContent = "Copied. Paste it somewhere safe, like Notes or a text to yourself."; } catch (e) { o.focus(); o.select(); $("#saveMsg").textContent = "Copy was blocked here. Press and hold the code, choose Select all, then Copy."; } };
  document.querySelectorAll("[data-thumb]").forEach(el => { const k = SIDX(el.dataset.thumb); if (k < 0) return; const c = JZS.render(el, k); requestAnimationFrame(() => c.place(.5, 1.35)); });
  $("#resetCar").onclick = () => {
   const nm = esc(myName());
@@ -1855,7 +1855,7 @@ function h32(str) { let h = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h
 const SALT = "jazzapalooza-swings-true";
 function toCode() { const j = JSON.stringify({v:1, id:ROSTER.active, name:myName(), car:CAR, gal:GAL}); return "JZP1." + btoa(unescape(encodeURIComponent(j))) + "." + h32(SALT + j + SALT); }
 function fromCode(code) {
- const m = String(code).trim().replace(/\s+/g, "").match(/^JZP1\.([A-Za-z0-9+/=]+)\.([a-z0-9]+)$/i); if (!m) return null;
+ const m = String(code).match(/JZP1\.([A-Za-z0-9+/=\s]+)\.([a-z0-9]+)/i); if (!m) return null; m[1] = m[1].replace(/\s+/g, "");
  try { const j = decodeURIComponent(escape(atob(m[1]))); if (h32(SALT + j + SALT) !== m[2]) return null; const p = JSON.parse(j); if (!p || !p.car || !Number.isFinite(p.car.total)) return null; return p; } catch (e) { return null; }
 }
 const ROSTER = store.get("jzp-roster", null) || {active:"p1", list:{p1:{name:(PREF.names[0] || "Player 1").trim() || "Player 1"}}};
@@ -1864,8 +1864,8 @@ const myName = () => ROSTER.list[ROSTER.active].name;
 const saveRoster = () => { ROSTER.list[ROSTER.active] = Object.assign(ROSTER.list[ROSTER.active] || {}, {car:CAR, gal:GAL}); store.set("jzp-roster", ROSTER); };
 saveRoster();
 setTimeout(grantHands, 0);
-function loadPlayer(id) {
- saveRoster(); ROSTER.active = id; const e = ROSTER.list[id];
+function loadPlayer(id, fresh) {
+ if (!fresh) saveRoster(); ROSTER.active = id; const e = ROSTER.list[id];
  CAR = Object.assign(blankCareer(), migr(e.car || {})); Object.keys(GAL).forEach(k => delete GAL[k]); Object.assign(GAL, {seen:[], saved:[], stars:[], redstar:false}, e.gal || {});
  store.set("jzp-career", CAR); saveGal(); saveRoster(); grantHands(); grantOrig();
 }
@@ -1888,7 +1888,7 @@ $("#plNew").onclick = () => { const n = $("#plName").value.trim(); if (!n) { $("
 const CODES = {"xx28re":"handler", "rtazi0":"handled", "19omcgp":"screener", "1eof6y7":"screened", "j4h6ah":"auto", "1dyqs7s":"overdrive", "123k0r8":"manual", "a3g697":"hippie"};
 function restore() {
  const raw = $("#rCode").value.trim(), msg = t => { $("#cMsg").textContent = t; };
- const kind = raw && !/^jzp1/i.test(raw) ? CODES[h32("dev:" + raw.toLowerCase())] : null;
+ const kind = raw && !/jzp1\./i.test(raw) ? CODES[h32("dev:" + raw.toLowerCase())] : null;
  if (kind && PSEL !== ROSTER.active) { msg("Tap a career above first, then enter the code."); return; }
  const done = () => { saveRoster(); renderPlayers(); $("#rCode").value = ""; };
  if (kind === "handler") { let n = 0; SKIN_IDS.forEach(id => { if (!CAR.dice.some(d => d.id === id)) { CAR.dice.push({id, code:1}); n++; } }); store.set("jzp-career", CAR); done(); msg(`All dice unlocked for ${myName()} (${n} added).`); return; }
@@ -1908,9 +1908,8 @@ function restore() {
  const p = fromCode(raw); if (!p) { msg("That code isn't valid. Check that it was copied in full."); return; }
  const name = (p.name || "Player").slice(0, 16), id = p.id && /^p[a-z0-9]+$/.test(p.id) ? p.id : "p" + Date.now().toString(36);
  const clash = Object.entries(ROSTER.list).find(([k, e]) => e.name.toLowerCase() === name.toLowerCase() && k !== id);
- if (clash) { msg(`A different career named ${name} is already on this device.`); return; }
- const go = () => { saveRoster(); ROSTER.list[id] = {name, car:p.car, gal:p.gal}; loadPlayer(id); PSEL = id; renderPlayers(); $("#rCode").value = ""; msg(`Career restored for ${name}.`); closeModal(); };
- if (ROSTER.list[id]) modal(`<h3 class="ch">Replace ${esc(name)}'s career?</h3><p class="muted">The save code's version replaces the one on this device.</p><div class="row"><button class="btn" data-x="close">Cancel</button><button class="btn red" id="doRestore">Replace</button></div>`), $("#doRestore").onclick = go;
+ const go = () => { saveRoster(); if (clash) delete ROSTER.list[clash[0]]; ROSTER.list[id] = {name, car:p.car, gal:p.gal}; loadPlayer(id, true); PSEL = id; renderPlayers(); $("#rCode").value = ""; msg(`Career restored for ${name}.`); closeModal(); };
+ if (ROSTER.list[id] || clash) modal(`<h3 class="ch">Replace the ${esc(name)} career on this device?</h3><p class="muted">The save code's version replaces the one on this device.</p><div class="row"><button class="btn" data-x="close">Cancel</button><button class="btn red" id="doRestore">Replace</button></div>`), $("#doRestore").onclick = go;
  else go();
 }
 
